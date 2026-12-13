@@ -2,12 +2,8 @@ package dev.codedsakura.blossom.lib;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.FloatArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.codedsakura.blossom.lib.config.ConfigManager;
-import dev.codedsakura.blossom.lib.permissions.Permissions;
 import dev.codedsakura.blossom.lib.teleport.TeleportUtils;
 import dev.codedsakura.blossom.lib.text.DimName;
 import dev.codedsakura.blossom.lib.text.TextUtils;
@@ -15,12 +11,17 @@ import dev.codedsakura.blossom.lib.utils.PlayerSetFoV;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.permission.v1.PermissionContext;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.arguments.EntityArgument;
-import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.arguments.*;
 import net.minecraft.commands.arguments.coordinates.RotationArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
+import net.minecraft.commands.arguments.selector.EntitySelector;
+import net.minecraft.commands.suggestions.SuggestionProviders;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.world.phys.Vec2;
 
 import java.util.ArrayList;
@@ -42,16 +43,16 @@ public class BlossomLib implements ModInitializer {
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) -> {
             dispatcher.register(literal("blossomlib")
-                    .requires(Permissions.require("blossom.lib.base-command", 2))
+                    .requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath("blossom-lib", "base-command"), PermissionLevel.GAMEMASTERS))
                     .then(literal("reload-configs")
-                            .requires(Permissions.require("blossom.lib.base-command.reload-configs", 3))
+                            .requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath("blossom-lib", "base-command/reload-configs"), PermissionLevel.ADMINS))
                             .executes(ctx -> {
                                 ConfigManager.refreshAll();
                                 TextUtils.sendOps(ctx, "blossom.configs-reload");
                                 return 1;
                             })
-                            .then(argument("module", StringArgumentType.string())
-                                    .suggests((ctx, builder) -> {
+                            .then(argument("module", StringArgument.string())
+                                    .suggests(SuggestionProviders.serverOnly((server, ctx, builder) -> {
                                         String start = builder.getRemaining().toLowerCase();
                                         ConfigManager.getAllRegistered()
                                                 .stream()
@@ -60,9 +61,9 @@ public class BlossomLib implements ModInitializer {
                                                 .filter(c -> c.toLowerCase().startsWith(start))
                                                 .forEach(builder::suggest);
                                         return builder.buildFuture();
-                                    })
+                                    }))
                                     .executes(ctx -> {
-                                        String module = StringArgumentType.getString(ctx, "module");
+                                        String module = StringArgument.getString(ctx, "module");
                                         Class<?> target = ConfigManager.getAllRegistered()
                                                 .stream()
                                                 .filter(c -> c.getSimpleName().equals(module))
@@ -72,7 +73,7 @@ public class BlossomLib implements ModInitializer {
                                         return 1;
                                     })))
                     .then(literal("clear-countdowns")
-                            .requires(Permissions.require("blossom.lib.base-command.clear.countdowns", 2))
+                            .requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath("blossom-lib", "base-command/clear/countdowns"), PermissionLevel.GAMEMASTERS))
                             .executes(ctx -> {
                                 TeleportUtils.clearAll();
                                 TextUtils.sendOps(ctx, "blossom.clear-countdowns.all");
@@ -86,7 +87,7 @@ public class BlossomLib implements ModInitializer {
                                         return 1;
                                     })))
                     .then(literal("clear-cooldowns")
-                            .requires(Permissions.require("blossom.lib.base-command.clear.cooldowns", 2))
+                            .requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath("blossom-lib", "base-command/clear/cooldowns"), PermissionLevel.GAMEMASTERS))
                             .executes(ctx -> {
                                 TeleportUtils.cancelAllCooldowns();
                                 TextUtils.sendOps(ctx, "blossom.clear-cooldowns.all");
@@ -99,19 +100,20 @@ public class BlossomLib implements ModInitializer {
                                         TextUtils.sendOps(ctx, "blossom.clear-cooldowns.one", player);
                                         return 1;
                                     })
-                                    .then(argument("type", StringArgumentType.greedyString())
-                                            .suggests((ctx, builder) -> {
+                                    .then(argument("type", StringArgument.greedyString())
+                                            .suggests(SuggestionProviders.serverOnly((server, ctx, builder) -> {
                                                 String start = builder.getRemaining().toLowerCase();
-                                                TeleportUtils.getCooldowns(EntityArgument.getPlayer(ctx, "player").getUUID())
+                                                CommandSourceStack css = Objects.requireNonNull(ctx.getSource().getPermissionContext().get(PermissionContext.COMMAND_SOURCE_STACK));
+                                                TeleportUtils.getCooldowns(ctx.getArgument("player", EntitySelector.class).findSinglePlayer(css).getUUID())
                                                         .stream()
                                                         .map(Class::getSimpleName)
                                                         .sorted(String::compareToIgnoreCase)
                                                         .filter(c -> c.toLowerCase().startsWith(start))
                                                         .forEach(builder::suggest);
                                                 return builder.buildFuture();
-                                            })
+                                            }))
                                             .executes(ctx -> {
-                                                String type = StringArgumentType.getString(ctx, "type");
+                                                String type = StringArgument.getString(ctx, "type");
                                                 UUID player = EntityArgument.getPlayer(ctx, "player").getUUID();
                                                 Class<?> target = TeleportUtils.getCooldowns(player)
                                                         .stream()
@@ -122,11 +124,11 @@ public class BlossomLib implements ModInitializer {
                                                 return 1;
                                             }))))
                     .then(literal("debug")
-                            .requires(Permissions.require("blossom.lib.base-command.debug", 4))
+                            .requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath("blossom-lib", "base-command/debug"), PermissionLevel.OWNERS))
                             .then(literal("countdown")
-                                    .then(argument("standStill", IntegerArgumentType.integer(0))
+                                    .then(argument("standStill", IntegerArgument.integer(0))
                                             .executes(ctx -> {
-                                                int standStill = IntegerArgumentType.getInteger(ctx, "standStill");
+                                                int standStill = IntegerArgument.getInteger(ctx, "standStill");
                                                 ServerPlayer player = ctx.getSource().getPlayer();
                                                 if (player == null) {
                                                     return 1;
@@ -145,13 +147,13 @@ public class BlossomLib implements ModInitializer {
                                                 return 1;
                                             })))
                             .then(literal("teleport")
-                                    .then(argument("standStill", IntegerArgumentType.integer(0))
+                                    .then(argument("standStill", IntegerArgument.integer(0))
                                             .then(argument("pos", Vec3Argument.vec3(true))
                                                     .then(argument("rot", RotationArgument.rotation())
                                                             .executes(ctx -> {
                                                                 Vec2 rot = RotationArgument.getRotation(ctx, "rot")
                                                                         .getRotation(ctx.getSource());
-                                                                int standStill = IntegerArgumentType.getInteger(ctx, "standStill");
+                                                                int standStill = IntegerArgument.getInteger(ctx, "standStill");
                                                                 TextUtils.send(ctx, "blossom.debug.teleport.no-cooldown", standStill);
                                                                 return TeleportUtils.teleport(
                                                                         null,
@@ -164,14 +166,14 @@ public class BlossomLib implements ModInitializer {
                                                                         )
                                                                 ) ? 1 : 0;
                                                             })))
-                                            .then(argument("cooldown", IntegerArgumentType.integer())
+                                            .then(argument("cooldown", IntegerArgument.integer())
                                                     .then(argument("pos", Vec3Argument.vec3(true))
                                                             .then(argument("rot", RotationArgument.rotation())
                                                                     .executes(ctx -> {
                                                                         Vec2 rot = RotationArgument.getRotation(ctx, "rot")
                                                                                 .getRotation(ctx.getSource());
-                                                                        int standStill = IntegerArgumentType.getInteger(ctx, "standStill");
-                                                                        int cooldown = IntegerArgumentType.getInteger(ctx, "cooldown");
+                                                                        int standStill = IntegerArgument.getInteger(ctx, "standStill");
+                                                                        int cooldown = IntegerArgument.getInteger(ctx, "cooldown");
                                                                         ServerPlayer player = ctx.getSource().getPlayer();
                                                                         if (player == null) {
                                                                             return 1;
@@ -191,11 +193,11 @@ public class BlossomLib implements ModInitializer {
                                                                         ) ? 1 : 0;
                                                                     }))))))
                             .then(literal("fov")
-                                    .then(argument("multiplier", FloatArgumentType.floatArg())
+                                    .then(argument("multiplier", FloatArgument.floatArg())
                                             .executes(ctx -> {
                                                 PlayerSetFoV.setPlayerFoV(
                                                         Objects.requireNonNull(ctx.getSource().getPlayer()),
-                                                        FloatArgumentType.getFloat(ctx, "multiplier")
+                                                        FloatArgument.getFloat(ctx, "multiplier")
                                                 );
                                                 return Command.SINGLE_SUCCESS;
                                             })))
@@ -208,7 +210,7 @@ public class BlossomLib implements ModInitializer {
 
             dispatcher.register(literal("tpcancel")
                     .requires(
-                            Permissions.require("blossom.tpcancel", true))
+                            PermissionPredicates.require(Identifier.fromNamespaceAndPath("blossom-mods", "tpcancel"), true))
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
 
@@ -226,7 +228,7 @@ public class BlossomLib implements ModInitializer {
             COMMAND_CONSUMERS.forEach(consumer -> consumer.accept(dispatcher));
         });
 
-        BlossomGlobals.LOGGER.info("BlossomLib has starting");
+        BlossomGlobals.LOGGER.info("BlossomLib has started");
     }
 
     public static void addCommand(LiteralArgumentBuilder<CommandSourceStack> command) {

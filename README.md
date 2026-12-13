@@ -99,20 +99,23 @@ These colors will be only applied to Blossom mods chat responses
 ## Commands & their permissions
 
 - `/tpcancel` - cancel any ongoing teleport / countdown  
-  Permission: `blossom.tpcancel` (default: true)
+  Permission: `blossom-mods:tpcancel` (default: ALL)
 - `/blossomlib` - library specific commands  
-  Permission: `blossom.lib.base-command` (default: OP level 2)
+  Permission: `blossom-lib:base-command` (default: GAMEMASTERS)
   - `reload-config` - reload and apply config from the config file  
-    Permission `blossom.lib.base-command.reload-config` (default: OP level 3)
+    Permission `blossom-lib:base-command/reload-config` (default: ADMINS)
   - `clear-countdowns [<player>]` - clear all or specific players countdowns  
-    Permission `blossom.lib.base-command.clear.countdowns` (default: OP level 2)
+    Permission `blossom-lib:base-command/clear/countdowns` (default: GAMEMASTERS)
   - `clear-cooldowns [<player>] [<type>]` - clear all or specific players specific type cooldowns  
-    Permission `blossom.lib.base-command.clear.cooldowns` (default: OP level 2)
+    Permission `blossom-lib:base-command/clear/cooldowns` (default: GAMEMASTERS)
   - `debug` - debug commands  
-    Permission `blossom.lib.base-command.debug` (default: OP level 4)
+    Permission `blossom-lib:base-command/debug` (default: OWNERS)
     - `countdown <standStill>` - create an arbitrary countdown
     - `teleport <standStill> [<cooldown>] <pos> <rot>` - create an arbitrary teleport
     - `fov <multiplier>` - set player FOV
+
+For migration from 26.3 or earlier to 26.4 or later, see [the migration guide](https://github.com/BlossomMods/BlossomLib/blob/2.7.0%2B26.4/README.md).
+For use before 26.4, use the migration guide backwards.
 
 ## Translation keys
 
